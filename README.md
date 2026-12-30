@@ -8,9 +8,9 @@
 
 ## 可選的 AI 自由詰問與隱私
 
-1. 點選右上角設定，輸入自己的 OpenAI API Key 並儲存。
-2. 先詰問一位證人，再選擇「AI 自由詰問」。輸入問題後，按「同意並送出問題」才會發出網路請求。
-3. 請求直接由瀏覽器發送至 OpenAI Chat Completions API，使用 `gpt-4o-mini`。需要有可用額度，可能產生 API 費用。API 錯誤時仍可離線遊玩。
+1. 點選右上角設定，選擇 AI 服務商（預設 **Google Gemini**，亦支援 **OpenAI**），輸入自己的 API Key 並儲存。
+2. **防流量/費用爆炸說明**：推薦使用 Google AI Studio 免費申請的 Gemini API Key，享有寬裕的免費呼叫額度，避免意外帳單或額度迅速耗盡；若使用 OpenAI API Key，則需預先具備付費點數並可能產生費用。
+3. 先詰問一位證人，再選擇「AI 自由詰問」。輸入問題後，按「同意並送出問題」才會發出網路請求。請求直接由瀏覽器發送至 Google Gemini (`generativelanguage.googleapis.com`) 或 OpenAI (`api.openai.com`)。API 錯誤時仍可離線繼續遊玩。
 
 **使用遠端 AI 與「資料完全不傳到網路」無法同時成立。** 遊戲進度和 API Key 不會上傳至本專案的伺服器或 GitHub；但 AI 請求會將金鑰傳給 OpenAI 驗證，並將問題、目前證據及角色案件背景傳給 OpenAI。請勿輸入個資或機密，並參考 OpenAI 的資料處理政策。若要求資料完全不離開裝置，請勿使用 AI 功能；離線遊戲不會呼叫 API。載入 GitHub Pages 網頁本身仍需要網路。
 
