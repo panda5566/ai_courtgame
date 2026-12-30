@@ -31,14 +31,87 @@ function loadGame() {
 }
 function saveGame() { storageSet(STORAGE.game, JSON.stringify(state)); }
 function setDialogue(speaker, text) { state.speaker = speaker; state.text = text; saveGame(); render(); }
+let audioCtx = null;
+let soundEnabled = storageGet('absurd-court-sound') !== 'false';
+function getAudioContext() {
+  if (!audioCtx && typeof window.AudioContext !== 'undefined') {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+function playClickSound() {
+  if (!soundEnabled) return;
+  try {
+    const ctx = getAudioContext(); if (!ctx) return;
+    const osc = ctx.createOscillator(); const gain = ctx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(880, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(440, ctx.currentTime + 0.04);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.04);
+  } catch (_) {}
+}
+function playGavelSound() {
+  if (!soundEnabled) return;
+  try {
+    const ctx = getAudioContext(); if (!ctx) return;
+    const osc = ctx.createOscillator(); const gain = ctx.createGain();
+    osc.type = 'triangle'; osc.frequency.setValueAtTime(140, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(35, ctx.currentTime + 0.25);
+    gain.gain.setValueAtTime(0.35, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.25);
+  } catch (_) {}
+}
+function playEvidenceSound() {
+  if (!soundEnabled) return;
+  try {
+    const ctx = getAudioContext(); if (!ctx) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.07);
+      gain.gain.setValueAtTime(0.1, ctx.currentTime + i * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.07 + 0.2);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.07); osc.stop(ctx.currentTime + i * 0.07 + 0.2);
+    });
+  } catch (_) {}
+}
+function triggerObjection(mainText = '異議あり！', subText = 'OBJECTION!') {
+  playGavelSound();
+  const scene = $('court-scene');
+  if (scene) {
+    scene.classList.remove('shake'); void scene.offsetWidth; scene.classList.add('shake');
+    setTimeout(() => scene.classList.remove('shake'), 450);
+  }
+  const banner = $('objection-banner');
+  if (banner) {
+    const main = banner.querySelector('.objection-text');
+    const sub = banner.querySelector('.objection-sub');
+    if (main) main.textContent = mainText;
+    if (sub) sub.textContent = subText;
+    banner.classList.remove('active'); void banner.offsetWidth; banner.classList.add('active');
+    setTimeout(() => banner.classList.remove('active'), 850);
+  }
+}
+
 function button(label, callback, accent = false) {
   const el = document.createElement('button'); el.type = 'button'; el.className = 'action-button' + (accent ? ' accent' : '');
   el.append(document.createTextNode(label)); const arrow = document.createElement('span'); arrow.className = 'arrow'; arrow.textContent = '↗'; el.append(arrow);
-  el.addEventListener('click', callback); return el;
+  el.addEventListener('click', (e) => { playClickSound(); callback(e); }); return el;
 }
 function render() {
   const person = witnesses[state.speaker] || (state.speaker === 'prosecutor' ? { name: '嚴肅檢察官', role: 'PROSECUTOR', avatar: '📜' } : { name: '正義法官', role: 'JUDGE', avatar: '⚖' });
   $('speaker-name').textContent = person.name; $('speaker-role').textContent = person.role; $('speaker-avatar').textContent = person.avatar; $('dialogue').textContent = state.text;
+  if ($('stage-avatar')) $('stage-avatar').textContent = person.avatar;
+  if ($('podium-title')) $('podium-title').textContent = person.name;
+  if ($('stage-character')) $('stage-character').dataset.speaker = state.speaker;
+  if ($('hud-evidence-count')) $('hud-evidence-count').textContent = `${state.found.length}/3`;
   $('phase-label').textContent = state.stage === 'verdict' ? '判決結果' : '證人詰問'; $('dialogue-number').textContent = state.stage === 'verdict' ? '本案結束' : '開庭中'; $('evidence-count').textContent = `${state.found.length} / 3`;
   const list = $('evidence-list'); list.replaceChildren();
   if (!state.found.length) { const empty = document.createElement('div'); empty.className = 'empty-evidence'; empty.textContent = '尚未發現證物'; list.append(empty); }
@@ -53,16 +126,33 @@ function render() {
   if (state.witness) actions.append(button(`AI 自由詰問 ${witnesses[state.witness].name}`, showAI));
   actions.append(button('異議！提出你的推理', showAccusation, true));
 }
-function questionWitness(id) { const witness = witnesses[id]; state.witness = id; if (!state.found.includes(witness.evidence)) state.found.push(witness.evidence); setDialogue(id, witness.testimony + '\n\n✦ 已取得證物：' + evidence[witness.evidence].title); }
-function prosecutor() { setDialogue('prosecutor', '異議！現場有貓腳印，被告又愛吃布丁，這還不夠明顯嗎？辯護律師，如果你有不同的說法，就拿出證據來！'); }
+function questionWitness(id) {
+  const witness = witnesses[id]; state.witness = id;
+  const isNew = !state.found.includes(witness.evidence);
+  if (isNew) { state.found.push(witness.evidence); playEvidenceSound(); }
+  setDialogue(id, witness.testimony + '\n\n✦ 已取得證物：' + evidence[witness.evidence].title);
+}
+function prosecutor() {
+  triggerObjection();
+  setDialogue('prosecutor', '異議！現場有貓腳印，被告又愛吃布丁，這還不夠明顯嗎？辯護律師，如果你有不同的說法，就拿出證據來！');
+}
 function showAccusation() {
   if (state.found.length < 3) { setDialogue('judge', `律師，光靠猜測可不能定案。你目前找到 ${state.found.length} 項證物，請先詰問三位證人，取得全部證據。`); return; }
+  triggerObjection('異議！', 'TAKE THAT!');
   $('action-title').textContent = '真正帶走布丁的是？'; $('action-subtitle').textContent = '根據證物作出推理';
   const actions = $('actions'); actions.replaceChildren();
   actions.append(button('麻糬用貓腳偷吃了布丁', () => wrong('監視器證明麻糬當時正在庭院睡覺。')), button('甜點師阿布把布丁藏起來', () => wrong('焦糖輪痕與掃地機器人的輪子吻合，沒有證據指向甜點師。')), button('掃地機器人把布丁送到市長辦公室', verdict, true), button('返回，再想一想', render));
 }
-function wrong(reason) { setDialogue('prosecutor', `異議！${reason} 這個推論與證據不符。律師，請重新整理思路！`); }
-function verdict() { state.stage = 'verdict'; state.witness = null; setDialogue('judge', '異議成立！監視器證明麻糬不在場；維修收據與焦糖輪痕則指向掃地機器人。原來市長設定了布丁搬運模式，卻忘了自己安排的驚喜！\n\n本庭宣判：麻糬無罪。布丁在市長辦公室被尋獲，雖然已經稍微晃壞了。'); }
+function wrong(reason) {
+  triggerObjection();
+  setDialogue('prosecutor', `異議！${reason} 這個推論與證據不符。律師，請重新整理思路！`);
+}
+function verdict() {
+  state.stage = 'verdict'; state.witness = null;
+  triggerObjection('異議成立！', 'NOT GUILTY');
+  setTimeout(() => playEvidenceSound(), 350);
+  setDialogue('judge', '異議成立！監視器證明麻糬不在場；維修收據與焦糖輪痕則指向掃地機器人。原來市長設定了布丁搬運模式，卻忘了自己安排的驚喜！\n\n本庭宣判：麻糬無罪。布丁在市長辦公室被尋獲，雖然已經稍微晃壞了。');
+}
 function restart() { if (busy) return; if (confirm('確定重新開始？目前的案件進度將被清除，API Key 不受影響。')) { state = initial(); saveGame(); render(); } }
 function showAI() {
   const key = storageGet(STORAGE.key) || storageGet(STORAGE.legacyKey);
@@ -154,4 +244,45 @@ $('delete-key').addEventListener('click', () => {
   $('settings-status').textContent = (ok1 || ok2 || ok3) ? '已刪除此瀏覽器中的金鑰與服務商設定。' : '已無金鑰或刪除失敗。';
 });
 $('restart').addEventListener('click', restart);
+
+const soundToggle = $('sound-toggle');
+if (soundToggle) {
+  const updateSoundUI = () => {
+    $('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+    soundToggle.title = soundEnabled ? '音效：開啟（點擊靜音）' : '音效：靜音（點擊開啟）';
+  };
+  updateSoundUI();
+  soundToggle.addEventListener('click', () => {
+    soundEnabled = !soundEnabled;
+    storageSet('absurd-court-sound', String(soundEnabled));
+    updateSoundUI();
+    if (soundEnabled) playClickSound();
+  });
+}
+
+const evidenceToggle = $('evidence-toggle');
+const dossierPanel = $('dossier-panel');
+const dossierClose = $('dossier-close');
+const dossierBackdrop = $('dossier-backdrop');
+
+function openDossier() {
+  if (dossierPanel) dossierPanel.classList.add('open');
+  if (dossierBackdrop) dossierBackdrop.classList.add('open');
+}
+function closeDossier() {
+  if (dossierPanel) dossierPanel.classList.remove('open');
+  if (dossierBackdrop) dossierBackdrop.classList.remove('open');
+}
+
+if (evidenceToggle) evidenceToggle.addEventListener('click', () => {
+  playClickSound();
+  if (dossierPanel && dossierPanel.classList.contains('open')) closeDossier();
+  else openDossier();
+});
+if (dossierClose) dossierClose.addEventListener('click', closeDossier);
+if (dossierBackdrop) dossierBackdrop.addEventListener('click', closeDossier);
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeDossier();
+});
+
 render();
